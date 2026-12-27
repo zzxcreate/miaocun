@@ -49,6 +49,10 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Miaocun.Invisible" />
 
+        <activity
+            android:name=".PickerActivity"
+            android:exported="false" />
+
         <service
             android:name=".overlay.FloatingService"
             android:exported="false"
