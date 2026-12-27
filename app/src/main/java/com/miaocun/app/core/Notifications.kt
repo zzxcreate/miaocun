@@ -17,6 +17,9 @@ object Notifications {
     /** 结果通知用独立 ID：不能被 stopForeground(REMOVE) 一起清掉。 */
     const val ID_DONE = 1103
 
+    /** 「图文作品待挑选」通知。 */
+    const val ID_PICK = 1104
+
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -73,6 +76,23 @@ object Notifications {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setOnlyAlertOnce(false)
+            .setSilent(false)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setOngoing(false)
+
+    /**
+     * 图文作品：解析完有 N 张图，提示用户点进来挑选。
+     */
+    fun pickerNotification(context: Context, count: Int): NotificationCompat.Builder =
+        builder(context, CHANNEL_SAVE)
+            .setContentTitle("图文作品：共 $count 张")
+            .setContentText("点此选择要保存的图片")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText("图文作品共 $count 张，点这里挑选要保存的图片（选中的会存到相册「秒存」）")
+            )
             .setOnlyAlertOnce(false)
             .setSilent(false)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

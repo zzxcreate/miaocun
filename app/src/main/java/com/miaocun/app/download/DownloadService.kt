@@ -14,11 +14,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.miaocun.app.MainActivity
+import com.miaocun.app.PickerActivity
 import com.miaocun.app.core.DiagLog
 import com.miaocun.app.core.HistoryItem
 import com.miaocun.app.core.HistoryStore
 import com.miaocun.app.core.MediaSaver
 import com.miaocun.app.core.Notifications
+import com.miaocun.app.core.PickStore
 import com.miaocun.app.core.Util
 import com.miaocun.app.douyin.DouyinParser
 import com.miaocun.app.douyin.Http
@@ -63,6 +65,7 @@ class DownloadService : Service() {
         val directUrl = intent.getStringExtra(EXTRA_URL)
         val kind = intent.getStringExtra(EXTRA_KIND)
         val title = intent.getStringExtra(EXTRA_TITLE)
+        val urls = intent.getStringArrayListExtra(EXTRA_URLS)
 
         DiagLog.log(
             this,
@@ -73,16 +76,22 @@ class DownloadService : Service() {
         work?.cancel()
         work = scope.launch {
             try {
-                val items: List<MediaItem> = if (!directUrl.isNullOrEmpty()) {
-                    listOf(
+                val items: List<MediaItem> = when {
+                    !directUrl.isNullOrEmpty() -> listOf(
                         MediaItem(
                             url = directUrl,
                             kind = if (kind == "image") MediaItem.Kind.IMAGE else MediaItem.Kind.VIDEO,
                             title = title.orEmpty().ifEmpty { "直接链接" }
                         )
                     )
-                } else {
-                    DouyinParser.parse(this@DownloadService, share.orEmpty())
+                    !urls.isNullOrEmpty() -> urls.map {
+                        MediaItem(
+                            url = it,
+                            kind = MediaItem.Kind.IMAGE,
+                            title = title.orEmpty().ifEmpty { "抖音图片" }
+                        )
+                    }
+                    else -> DouyinParser.parse(this@DownloadService, share.orEmpty())
                 }
 
                 DiagLog.log(
@@ -94,6 +103,13 @@ class DownloadService : Service() {
 
                 if (items.isEmpty()) {
                     finishWith("解析失败", "没能从链接里找到视频或图片")
+                    return@launch
+                }
+
+                // 图文作品：多张图先让用户挑，不再一口气全存。
+                if (items.size > 1 && items.all { it.kind == MediaItem.Kind.IMAGE }) {
+                    PickStore.save(this@DownloadService, items, items.first().title)
+                    pickAndNotify(items.size)
                     return@launch
                 }
 
@@ -131,6 +147,27 @@ class DownloadService : Service() {
         }
 
         return START_NOT_STICKY
+    }
+
+    /** 图文作品：直接打开选择页 + 发一条通知兜底（后台启动 Activity 被拦时点通知）。 */
+    private fun pickAndNotify(count: Int) {
+        DiagLog.log(this, "pick", "图文作品共 " + count + " 张，转入选择页")
+        val intent = Intent(this, PickerActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        runCatching { startActivity(intent) }
+            .onFailure {
+                DiagLog.log(this, "pick", "直接打开选择页失败：" + (it.message ?: it.javaClass.simpleName))
+            }
+        val pending = PendingIntent.getActivity(
+            this,
+            1201,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = Notifications.pickerNotification(this, count)
+            .setContentIntent(pending)
+            .build()
+        notifyManager().notify(Notifications.ID_PICK, notification)
     }
 
     private suspend fun saveItem(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
@@ -289,6 +326,7 @@ class DownloadService : Service() {
         const val EXTRA_SHARE = "extra_share"
         const val EXTRA_URL = "extra_url"
         const val EXTRA_KIND = "extra_kind"
+        const val EXTRA_URLS = "extra_urls"
         const val EXTRA_TITLE = "extra_title"
 
         fun start(context: Context, shareText: String) {
@@ -301,6 +339,14 @@ class DownloadService : Service() {
             val intent = Intent(context, DownloadService::class.java)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_KIND, kind)
+                .putExtra(EXTRA_TITLE, title)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** 用户在「选择页」挑好的图片：只保存这些。 */
+        fun startSelected(context: Context, urls: ArrayList<String>, title: String) {
+            val intent = Intent(context, DownloadService::class.java)
+                .putStringArrayListExtra(EXTRA_URLS, urls)
                 .putExtra(EXTRA_TITLE, title)
             ContextCompat.startForegroundService(context, intent)
         }

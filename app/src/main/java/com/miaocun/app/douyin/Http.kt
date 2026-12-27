@@ -43,6 +43,13 @@ object Http {
         }
     }
 
+    fun getBytes(url: String, referer: String? = REFERER): ByteArray {
+        client.newCall(request(url, referer)).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            return resp.body?.bytes() ?: throw IOException("响应为空")
+        }
+    }
+
     fun downloadTo(
         url: String,
         referer: String?,
